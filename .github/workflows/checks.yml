@@ -1,0 +1,27 @@
+name: Source and panel
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install compiler and test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi
+          python3 -m venv /tmp/check
+          /tmp/check/bin/pip install unicorn==2.1.4 Pillow
+      - name: Check image tools and emulate the panel program
+        run: |
+          source /tmp/check/bin/activate
+          bash -n linux/build.sh
+          bash -n linux/fetch.sh
+          sh -n linux/early-fan
+          python3 -m compileall -q linux display gpu tests
+          python3 -m unittest discover -s tests -v
+          make -C display
+          python3 tests/panel.py
