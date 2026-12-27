@@ -7,14 +7,16 @@ The AI Key has two computers worth getting to know. An NVIDIA Jetson runs Linux 
 
 This guide turns a spare AI Key into a small Linux development machine. Start with a second SSD. You can keep the factory screen, log in over Ethernet, get a root shell and run your own code on the GPU. Changing the splash is a separate project.
 
+> **Before working on hardware**, read the [legal and interoperability notice](LEGAL.md). The Linux and CUDA steps leave the panel alone. You can build a splash offline without extracting factory firmware.
+
 | Goal | Start here | What changes |
 | --- | --- | --- |
 | Boot Ubuntu and log in | [Build and install Linux](linux/README.md) | Spare SSD |
 | Verify NVIDIA compute | [Launch a CUDA kernel](gpu/README.md) | A short GPU workload |
 | Change the screen temporarily | [Send a color](display/README.md#try-a-color-first) | One request to the stock panel |
-| Show your own image at power-on | [Build the panel application](display/README.md#build-a-splash) | Optional, persistent microcontroller flash write |
+| Make a custom power-on image | [Build the panel application](display/README.md#build-a-splash) | Local files only until you choose to program the panel |
 
-> **Experimental.** A matching unit has booted ARM64 Linux through UEFI, brought up Ethernet and SSH, bound the NVIDIA GPU driver and displayed a persistent custom splash. The examples here are newly written. A successful build does not establish a physical boot, a CUDA result or a working flash on your board. No vendor affiliation or support is implied.
+**Experimental.** Automated checks build the ARM64 image, assemble the CUDA kernel and emulate the panel program. Physical boot, GPU execution and panel operation still need verification on your hardware.
 
 ## Check the hardware first
 

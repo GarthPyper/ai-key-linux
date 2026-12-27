@@ -1,12 +1,14 @@
 # Make the front display your own
 
-The screen boots independently of Linux. A stock panel presents a USB serial interface to the Jetson. Replacing its application changes what appears even with no SSD installed. You can stop after the color test or build your own splash without connecting any hardware.
+The screen has its own microcontroller. You can [build a splash offline](#build-a-splash) with no device connected. The Linux and GPU examples work independently of the panel project.
+
+> Read the [legal and interoperability notice](../LEGAL.md) before interacting with the installed software or changing the panel. The steps here require no factory firmware image. Use only hardware and software you have permission to work with.
 
 **Scope** — The source targets the `11-10349-03` carrier and `11-04731-06` display board with a **GD32F470VGT6**. Check both boards and the actual chip marking. Do not infer a pinout from screen size, a ribbon label or a different product. The exact glass controller suffix is unconfirmed.
 
 ## Try a color first
 
-This works only with compatible stock panel firmware. From your **client**, in the repository root, copy the helper to the AI Key. Use the SSH address and key from the [Linux walkthrough](../linux/README.md).
+This optional example sends a single color request to a compatible stock panel over USB serial. Skip it if you only want to build your own image. From your **client**, in the repository root, copy the helper to the AI Key. Use the SSH address and key from the [Linux walkthrough](../linux/README.md).
 
 ```bash
 scp -i "$HOME/.ssh/ai-key" display/stock.py maker@"$KEY_HOST":
@@ -27,7 +29,7 @@ The helper defaults to printing the request. On the independent OS, when no othe
 sudo python3 stock.py 0066FF --send
 ```
 
-The helper checks internal USB path `1-2`, vendor/product `1f9b:1581` and a single associated ACM port. Check the result visually. A successful write only confirms the host sent the bytes. A normal power cycle should return the stock display. The [community notes on serial UI messages](https://github.com/riptidewave93/UNVR-NAS/issues/6) cover related devices. A color request cannot carry a bitmap.
+The helper checks internal USB path `1-2`, vendor/product `1f9b:1581` and a single associated ACM port. Check the result visually. A successful write only confirms the host sent the bytes. The [community notes on serial UI messages](https://github.com/riptidewave93/UNVR-NAS/issues/6) cover related devices. A color request cannot carry a bitmap.
 
 ## Build a splash
 
@@ -73,7 +75,9 @@ The [GD32F470 datasheet](https://www.gd32mcu.com/data/documents/datasheet/GD32F4
 
 > **This replaces the panel application.** The example only displays a splash. It omits the stock menus, touch handling, USB application and progress display. A programming error can leave the screen blank or unusable. Reinstalling the factory SSD cannot undo it. There is no verified universal recovery procedure. Keep the stock application if you need those features.
 
-Proceed only on a matching unit you own, with stable power, a working independent OS, verified pin routing and a separate working recovery method. Do not rely on an external Micro-USB connector as a recovery interface. Stop if a device is protected, a GPIO is busy or any descriptor differs. Do not change protection settings.
+**Stop here unless you have permission to replace the panel application and a tested, authorized recovery method independent of the SSD.** The project supplies no factory restore image. Returning to the running application before a write only tests the reset path.
+
+Use a matching unit with stable power, a working independent OS and verified pin routing. Do not rely on an external Micro-USB connector as a recovery interface. Stop if a device is protected, a GPIO is busy or any descriptor differs. Do not change protection settings.
 
 ### Check the route
 
@@ -107,25 +111,15 @@ sudo dfu-util -l -d 28e9:0189 -p 1-2
 
 Expect exactly one matching device, alternate 0, internal flash at `0x08000000` with `512*002Kg` (1 MiB). The path is the Jetson's internal USB port. An unrelated device or an STM32 example with a different USB ID is a reason to stop.
 
-### Save two matching readbacks
+### Test the return path without writing
 
-From the same AI Key shell, create a new private directory and read the full panel flash twice. [dfu-util](https://dfu-util.sourceforge.net/dfu-util.1.html) calls a device-to-file transfer an **upload** (`-U`).
+Run the following from the same shell. Check that the original display and serial device return. If either check fails, stop.
 
 ```bash
-umask 077
-SAVE=$(mktemp -d "$HOME/panel-backup.XXXXXXXX")
-echo "$SAVE"
-sudo dfu-util -d 28e9:0189 -p 1-2 -a 0 -s 0x08000000:1048576 -U "$SAVE/first.bin"
-sudo dfu-util -d 28e9:0189 -p 1-2 -a 0 -s 0x08000000:1048576 -U "$SAVE/second.bin"
-sudo chown "$USER" "$SAVE/"*.bin
-test "$(stat -c %s "$SAVE/first.bin")" = 1048576 &&
-cmp "$SAVE/first.bin" "$SAVE/second.bin" &&
-sha256sum "$SAVE/"*.bin
+sudo python3 mode.py app --verified-pair "$PAIR"
+sleep 2
+lsusb -d 1f9b:1581
 ```
-
-Stop unless both reads succeeded, the full size is correct and both digests match. Blank or obviously invalid data is unusable. Keep a verified private backup off the device. Matching reads alone cannot prove recoverability. Do not publish factory images.
-
-Before writing, test return to the application with `sudo python3 mode.py app --verified-pair "$PAIR"`. Confirm the original screen and serial device return. If anything is uncertain, end here.
 
 ### Program your build
 
@@ -138,19 +132,26 @@ sudo dfu-util -l -d 28e9:0189 -p 1-2
 python3 verify.py panel.bin
 ```
 
-The **next command overwrites the panel program**. The `-D` direction is file to device. Keep power connected. Use only your own verified `panel.bin`.
+Check the hash against your local build. **The next block overwrites the panel application.** Use only your own verified `panel.bin` and keep power connected. Run the block as a unit in Bash. It uses [dfu-util](https://dfu-util.sourceforge.net/dfu-util.1.html) to write your build, then compares exactly the bytes just programmed. It starts the application only after a match.
 
 ```bash
-sudo dfu-util -d 28e9:0189 -p 1-2 -a 0 -s 0x08000000 -D panel.bin
+(
+  set -eu
+  test "$PAIR" = "11-10349-03/11-04731-06"
+  umask 077
+  tmp=$(mktemp -d)
+  trap 'rm -f "$tmp/check.bin" "$tmp/panel.bin" && rmdir "$tmp"' EXIT
+  cp panel.bin "$tmp/panel.bin"
+  python3 verify.py "$tmp/panel.bin"
+  size=$(wc -c < "$tmp/panel.bin" | tr -d "[:space:]")
+  test "$size" -gt 0
+  sudo dfu-util -d 28e9:0189 -p 1-2 -a 0 -s 0x08000000 -D "$tmp/panel.bin"
+  sudo dfu-util -d 28e9:0189 -p 1-2 -a 0 -s "0x08000000:$size" -U "$tmp/check.bin"
+  sudo cmp "$tmp/panel.bin" "$tmp/check.bin"
+  sudo python3 mode.py app --verified-pair "$PAIR"
+)
 ```
 
-After successful completion, read back the programmed range. Do not start the application if verification fails. Use your independent recovery setup in that case.
-
-```bash
-SIZE=$(stat -c %s panel.bin)
-sudo dfu-util -d 28e9:0189 -p 1-2 -a 0 -s "0x08000000:$SIZE" -U "$SAVE/check.bin" &&
-sudo cmp panel.bin "$SAVE/check.bin" &&
-sudo python3 mode.py app --verified-pair "$PAIR"
-```
+If programming or verification fails, stop and use your independent recovery method. Do not retry individual lines.
 
 Check the image visually. After a normal Linux shutdown, cycle power and confirm that the splash appears without waiting for SSH. The simple splash application does not enumerate as a stock serial device. The Jetson and its GPU operate separately.
