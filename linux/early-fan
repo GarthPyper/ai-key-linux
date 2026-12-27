@@ -1,0 +1,13 @@
+#!/bin/sh
+# initramfs-tools runs this before mounting the root volume.
+case "$1" in prereqs) exit 0;; esac
+modprobe tegra-bpmp-thermal
+modprobe adt7475
+for h in /sys/bus/i2c/devices/1-002e/hwmon/hwmon*; do
+    if [ -r "$h/name" ] && [ "$(cat "$h/name")" = adt7475 ]; then
+        echo 0 > "$h/pwm1_enable" && exit 0
+    fi
+done
+echo 'No matching blower controller. Disconnect power.' >/dev/console
+poweroff -f
+exit 1

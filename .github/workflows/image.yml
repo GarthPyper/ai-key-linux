@@ -1,0 +1,26 @@
+name: ARM64 image
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['linux/**', 'gpu/check.py', '.github/workflows/image.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y debootstrap ubuntu-keyring dosfstools mtools gdisk fdisk grub-efi-arm64-bin initramfs-tools-core
+      - name: Download pinned inputs
+        run: ./linux/fetch.sh
+      - name: Assemble disposable test image and verify partitions
+        run: |
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/example"
+          sudo ./linux/build.sh "$RUNNER_TEMP/example.pub" </dev/null

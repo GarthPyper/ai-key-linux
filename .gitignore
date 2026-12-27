@@ -1,0 +1,16 @@
+/work/
+/build/
+**/__pycache__/
+*.pyc
+*.img
+*.deb
+*.bin
+*.elf
+*.pem
+*.key
+*.pub
+*.raw
+*.o
+*.ko
+*.env
+.DS_Store

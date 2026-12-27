@@ -1,0 +1,16 @@
+[Unit]
+Description=Validate blower speed and monitor die temperature
+After=systemd-modules-load.service
+Before=ssh.service
+FailureAction=poweroff
+
+[Service]
+Type=notify
+ExecStart=/usr/local/sbin/check-cooling
+TimeoutStartSec=25s
+TimeoutStopSec=3s
+WatchdogSec=12s
+Restart=no
+
+[Install]
+WantedBy=multi-user.target
