@@ -1,29 +1,59 @@
 # Linux on the UniFi AI Key
 
-Build a bootable Ubuntu SSD, log in with your own SSH key, get a root shell and run a calculation on the NVIDIA GPU. The optional front panel project runs on a second processor.
+[![ARM64 image](https://github.com/GarthPyper/ai-key-linux/actions/workflows/image.yml/badge.svg)](https://github.com/GarthPyper/ai-key-linux/actions/workflows/image.yml)
+[![Source and panel](https://github.com/GarthPyper/ai-key-linux/actions/workflows/checks.yml/badge.svg)](https://github.com/GarthPyper/ai-key-linux/actions/workflows/checks.yml)
 
-This is an independent hardware experiment for a spare device. The public build has not been validated end to end on physical hardware. Keep the factory SSD intact. Use a private bench network and supervise the first boot.
+The AI Key has two computers worth getting to know. An NVIDIA Jetson runs Linux from the NVMe drive. A much smaller microcontroller drives the touchscreen and can show a logo even with the SSD removed.
 
-## Build a local image
+This guide turns a spare AI Key into a small Linux development machine. Start with a second SSD. You can keep the factory screen, log in over Ethernet, get a root shell and run your own code on the GPU. Changing the splash is a separate project.
 
-Use a fresh native ARM64 Ubuntu 24.04 VM with at least 30 GB free. Copy only your Ed25519 public key into the VM. From a terminal in this repository, run the following.
+| Goal | Start here | What changes |
+| --- | --- | --- |
+| Boot Ubuntu and log in | [Build and install Linux](linux/README.md) | Spare SSD |
+| Verify NVIDIA compute | [Launch a CUDA kernel](gpu/README.md) | A short GPU workload |
+| Change the screen temporarily | [Send a color](display/README.md#try-a-color-first) | One request to the stock panel |
+| Show your own image at power-on | [Build the panel application](display/README.md#build-a-splash) | Optional, persistent microcontroller flash write |
+
+> **Experimental.** A matching unit has booted ARM64 Linux through UEFI, brought up Ethernet and SSH, bound the NVIDIA GPU driver and displayed a persistent custom splash. The examples here are newly written. A successful build does not establish a physical boot, a CUDA result or a working flash on your board. No vendor affiliation or support is implied.
+
+## Check the hardware first
+
+The [AI Key specifications](https://techspecs.ui.com/unifi/physical-security/ai-key) list PoE++, 16 GB of RAM, a 256 GB SSD and a 1.3-inch touchscreen. The following details are specific to the example hardware. Check the markings with all power disconnected. A similar enclosure or screen size is insufficient to establish compatibility.
+
+| Part | Observed hardware |
+| --- | --- |
+| Main carrier | `11-10349-03`, Tegra234, ARM64, integrated GA10B GPU |
+| Ethernet | Realtek `10ec:8168` with `r8168` |
+| Blower | ADT7475 on I²C bus 1, address `0x2e` |
+| Display board | `11-04731-06`, GD32F470VGT6, 240 × 240 pixels |
+
+Use a spare device on an isolated bench network. Keep the heatsink and blower attached. Power down before opening the enclosure or moving an SSD. The independent OS provides no appliance or recording services. Save your settings before taking a device out of service.
+
+## Get the source
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y debootstrap ubuntu-keyring dosfstools mtools gdisk fdisk grub-efi-arm64-bin initramfs-tools-core curl openssh-client uuid-runtime e2fsprogs
-./linux/fetch.sh
-sudo ./linux/build.sh "$HOME/.ssh/id_ed25519.pub"
+git clone https://github.com/GarthPyper/ai-key-linux.git
+cd ai-key-linux
 ```
 
-Choose a password for local sudo when prompted. Record the printed host fingerprint. Keep the image private. It contains unique SSH host keys and a password hash. The builder only creates files in a new directory under `work/`. It never writes a physical drive.
-
-The [NVIDIA Jetson Linux R36.3 release](https://developer.nvidia.com/embedded/jetson-linux-r363) supplies the kernel, matching drivers and CUDA libraries. The root filesystem comes from Ubuntu 22.04 arm64. The [UEFI boot path](https://docs.nvidia.com/jetson/archives/r36.3/DeveloperGuide/SD/Bootloader/UEFI.html) uses GRUB and the board device tree. No onboard boot firmware changes are required on a compatible unit.
-
-## Check the GPU after login
+Follow the [Linux walkthrough](linux/README.md) on an ARM64 Ubuntu build host. Once you have a login, these commands run **on the AI Key**.
 
 ```bash
+uname -m
+systemctl status cooling.service --no-pager
+sudo -i
+id -u
+exit
 check-gpu --info
 check-gpu
 ```
 
-The second command asks the [CUDA driver](https://docs.nvidia.com/cuda/archive/12.2.0/cuda-driver-api/group__CUDA__EXEC.html) to compile a small kernel, calculate two sums and copy the results back to CPU memory. Only a correct result on both inputs prints `PASS`.
+Expect `aarch64` and a live RPM and temperature reading. `id -u` should print `0` in the root shell. The last command checks two GPU calculations from the ordinary user account.
+
+## What you build
+
+* [Linux builder](linux/build.sh) creates a GPT disk image with an EFI system partition and an Ubuntu 22.04 root filesystem. The download list pins the Jetson packages. Ubuntu security updates come from the configured Ubuntu archives at build time.
+* [GPU example](gpu/check.py) calls the CUDA driver directly from Python. You can read the whole kernel in the source.
+* [Panel program](display/panel.c) streams RGB565 pixels from flash to the LCD. [The converter](display/convert.py) accepts your own image. No image editor or graphics framework is required.
+
+The repository contains source and documentation only. Downloaded components remain subject to their respective licenses, including the [Jetson Linux release terms](https://developer.nvidia.com/embedded/jetson-linux-r363). Keep all generated images, SSH files and hardware backups private.
