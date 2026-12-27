@@ -107,14 +107,15 @@ run ssh-keygen -A
 run mkdir -p /run/sshd
 run /usr/sbin/sshd -t -f /etc/ssh/sshd_config
 run systemctl enable systemd-networkd systemd-resolved cooling.service ssh.service
-run systemd-analyze verify cooling.service ssh.service
+run systemd-analyze --man=no verify cooling.service ssh.service
 ln -sf /run/systemd/resolve/stub-resolv.conf "$root/etc/resolv.conf"
 : > "$root/etc/machine-id"
 rm -f "$root/var/lib/dbus/machine-id"
 
 uuid=$(uuidgen)
 printf 'UUID=%s / ext4 defaults 0 1\n' "$uuid" > "$root/etc/fstab"
-run mkinitramfs -o /boot/initrd "$kernel"
+cp "$root/$headers/.config" "$root/boot/config-$kernel"
+run mkinitramfs -c gzip -o /boot/initrd "$kernel"
 lsinitramfs "$root/boot/initrd" > "$out/contents"
 for item in early-fan adt7475.ko nvme.ko pcie-tegra194.ko tegra-bpmp-thermal.ko; do
     grep -F "/$item" "$out/contents"
@@ -134,7 +135,7 @@ mcopy -i esp.img "$vendor/boot/Image" "$root/boot/initrd" ::/
 mdir -i esp.img ::/
 fsck.fat -n esp.img
 truncate -s 8G root.img
-mkfs.ext4 -F -U "$uuid" -L linux -d "$root" root.img
+mkfs.ext4 -F -O ^orphan_file -U "$uuid" -L linux -d "$root" root.img
 e2fsck -fn root.img
 truncate -s 8450M ai-key.img
 sfdisk ai-key.img <<'GPT'
